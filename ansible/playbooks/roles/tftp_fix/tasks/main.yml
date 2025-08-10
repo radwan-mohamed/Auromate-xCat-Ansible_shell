@@ -1,0 +1,50 @@
+---
+- name: Disable xinetd and kill old tftpd (if present)
+  ansible.builtin.shell: |
+    systemctl disable --now xinetd || true
+    mv /etc/xinetd.d/tftp /etc/xinetd.d/tftp.bak 2>/dev/null || true
+    pkill in.tftpd || true
+  args:
+    executable: /bin/bash
+
+- name: Ensure TFTP directory exists and is writable
+  ansible.builtin.file:
+    path: /var/lib/tftpboot
+    state: directory
+    mode: '0777'
+
+- name: Ensure tftp.socket.d drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/tftp.socket.d
+    state: directory
+    mode: '0755'
+
+- name: Copy tftp.socket override file
+  ansible.builtin.copy:
+    src: override.conf
+    dest: /etc/systemd/system/tftp.socket.d/override.conf
+    mode: '0644'
+  notify: Restart tftp.socket
+
+- name: Ensure install directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - /install/postscripts
+    - /install/osimages
+
+- name: Reload systemd and start tftp.socket
+  ansible.builtin.systemd:
+    daemon_reload: true
+    name: tftp.socket
+    enabled: true
+    state: started
+
+# Handlers
+- name: Restart tftp.socket
+  ansible.builtin.systemd:
+    name: tftp.socket
+    state: restarted
+    daemon_reload: true

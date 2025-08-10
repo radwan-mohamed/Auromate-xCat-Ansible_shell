@@ -1,0 +1,9 @@
+---
+- name: Bootstrap a management node with xCAT
+  hosts: mg
+  become: true
+
+  roles:
+    - system_base
+    - xcat_setup
+    - tftp_fix

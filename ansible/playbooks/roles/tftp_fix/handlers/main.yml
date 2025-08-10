@@ -1,0 +1,6 @@
+---
+- name: Restart tftp.socket
+  ansible.builtin.systemd:
+    name: tftp.socket
+    state: restarted
+    daemon_reload: true

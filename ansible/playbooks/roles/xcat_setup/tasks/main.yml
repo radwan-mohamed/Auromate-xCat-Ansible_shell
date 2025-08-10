@@ -1,0 +1,48 @@
+---
+- name: Add xCAT core repo
+  ansible.builtin.get_url:
+    url: https://xcat.org/files/xcat/repos/yum/2.17/xcat-core/xcat-core.repo
+    dest: /etc/yum.repos.d/xcat-core.repo
+    mode: '0644'
+
+- name: Add xCAT dep repo manually
+  ansible.builtin.copy:
+    dest: /etc/yum.repos.d/xcat-dep.repo
+    mode: '0644'
+    content: |
+      [xcat-dep]
+      name=xCAT 2.17 Dependencies
+      baseurl=https://xcat.org/files/xcat/repos/yum/2.17/xcat-dep/rh8/x86_64/
+      enabled=1
+      gpgcheck=0
+
+- name: Install xCAT and dependencies
+  ansible.builtin.dnf:
+    name:
+      - xCAT
+      - xCAT-probe
+      - xCAT-genesis-scripts-x86_64
+      - xCAT-genesis-base-x86_64
+    state: present
+
+- name: Enable and start xcatd
+  ansible.builtin.service:
+    name: xcatd
+    enabled: true
+    state: started
+
+- name: Patch xcat.sh for MANPATH error
+  ansible.builtin.replace:
+    path: /etc/profile.d/xcat.sh
+    regexp: '^MANPATH=.*'
+    replace: 'MANPATH=${MANPATH:-""}:${XCATROOT}/share/man'
+  ignore_errors: true  # file may not exist yet on some images
+
+- name: Set xCAT site values
+  ansible.builtin.command: "/opt/xcat/sbin/chtab key={{ item.key }} site.value={{ item.value }}"
+  loop:
+    - { key: installdir, value: /install }
+    - { key: master, value: "{{ ansible_fqdn }}" }
+    - { key: domain, value: example.com }
+  register: chtab_out
+  changed_when: "'Error' not in chtab_out.stderr"

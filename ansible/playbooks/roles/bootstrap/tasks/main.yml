@@ -1,0 +1,142 @@
+---
+- name: Set SELinux to permissive
+  selinux:
+    state: permissive
+    policy: targeted
+
+
+- name: Disable firewalld
+  service:
+    name: firewalld
+    state: stopped
+    enabled: no
+
+- name: Add static host entries
+  lineinfile:
+    path: /etc/hosts
+    line: "{{ item }}"
+    state: present
+  loop:
+    - "192.168.188.140 mg.example.com mg"
+    - "192.168.188.141 c1.example.com c1"
+    - "10.0.0.10 mg-pxe"
+    - "10.0.0.11 c1-pxe"
+
+- name: Install required packages
+  dnf:
+    name:
+      - chrony
+      - httpd
+      - epel-release
+      - wget
+      - nano
+      - curl
+      - tree
+      - dnf-plugins-core
+      - tftp-server
+    state: present
+
+- name: Enable and start chronyd and httpd
+  service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - chronyd
+    - httpd
+
+- name: Enable CRB/Extras/Powertools repos
+  command: "dnf config-manager --set-enabled {{ item }}"
+  loop:
+    - crb
+    - extras
+    - powertools
+  ignore_errors: true
+
+- name: Add xCAT core repo
+  get_url:
+    url: https://xcat.org/files/xcat/repos/yum/2.17/xcat-core/xcat-core.repo
+    dest: /etc/yum.repos.d/xcat-core.repo
+
+- name: Add xCAT dep repo manually
+  copy:
+    dest: /etc/yum.repos.d/xcat-dep.repo
+    content: |
+      [xcat-dep]
+      name=xCAT 2.17 Dependencies
+      baseurl=https://xcat.org/files/xcat/repos/yum/2.17/xcat-dep/rh8/x86_64/
+      enabled=1
+      gpgcheck=0
+
+- name: Install xCAT and dependencies
+  dnf:
+    name:
+      - xCAT
+      - xCAT-probe
+      - xCAT-genesis-scripts-x86_64
+      - xCAT-genesis-base-x86_64
+    state: present
+
+- name: Enable xcatd
+  service:
+    name: xcatd
+    enabled: true
+    state: started
+
+- name: Patch xcat.sh for MANPATH error
+  replace:
+    path: /etc/profile.d/xcat.sh
+    regexp: '^MANPATH=.*'
+    replace: 'MANPATH=${MANPATH:-""}:${XCATROOT}/share/man'
+
+
+- name: Set xCAT site values using full path
+  command: "/opt/xcat/sbin/chtab key={{ item.key }} site.value={{ item.value }}"
+  loop:
+    - { key: installdir, value: /install }
+    - { key: master, value: "{{ ansible_fqdn }}" }
+    - { key: domain, value: example.com }
+
+
+- name: Disable xinetd and kill old tftpd
+  shell: |
+    systemctl disable --now xinetd || true
+    mv /etc/xinetd.d/tftp /etc/xinetd.d/tftp.bak 2>/dev/null || true
+    pkill in.tftpd || true
+
+    
+- name: Ensure TFTP directory exists and is writable
+  file:
+    path: /var/lib/tftpboot
+    state: directory
+    mode: 0777
+
+- name: Ensure tftp.socket.d directory exists
+  file:
+    path: /etc/systemd/system/tftp.socket.d
+    state: directory
+    mode: 0755
+
+- name: Copy tftp.socket override file
+  copy:
+    src: override.conf
+    dest: /etc/systemd/system/tftp.socket.d/override.conf
+
+- name: Reload systemd and start tftp.socket
+  systemd:
+    daemon_reload: true
+    name: tftp.socket
+    enabled: true
+    state: started
+
+
+- name: Ensure install directories exist
+  file:
+    path: "{{ item }}"
+    state: directory
+  loop:
+    - /install/postscripts
+    - /install/osimages
+
+- name: Clean DNF cache
+  command: dnf clean all

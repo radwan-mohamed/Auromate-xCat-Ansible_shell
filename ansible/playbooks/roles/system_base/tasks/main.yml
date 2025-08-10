@@ -1,0 +1,60 @@
+---
+- name: Set SELinux to permissive
+  ansible.builtin.selinux:
+    state: permissive
+    policy: targeted
+
+- name: Disable firewalld
+  ansible.builtin.service:
+    name: firewalld
+    state: stopped
+    enabled: false
+
+- name: Add static host entries
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    line: "{{ item }}"
+    state: present
+    insertafter: EOF
+  loop:
+    - "192.168.188.140 mg.example.com mg"
+    - "192.168.188.141 c1.example.com c1"
+    - "10.0.0.10 mg-pxe"
+    - "10.0.0.11 c1-pxe"
+
+- name: Install required packages
+  ansible.builtin.dnf:
+    name:
+      - chrony
+      - httpd
+      - epel-release
+      - wget
+      - nano
+      - curl
+      - dnf-plugins-core
+      - tftp-server
+    state: present
+
+- name: Enable and start chronyd and httpd
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - chronyd
+    - httpd
+
+- name: Enable CRB/Extras/Powertools repos
+  ansible.builtin.command: "dnf config-manager --set-enabled {{ item }}"
+  loop:
+    - crb
+    - extras
+    - powertools
+  register: repo_enable
+  failed_when: false
+  changed_when: "'Error:' not in repo_enable.stderr"
+
+
+- name: Clean DNF cache
+  ansible.builtin.command: dnf clean all
+  changed_when: false
